@@ -1,0 +1,104 @@
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+
+static inline uint64_t pow_u64(uint64_t base, uint32_t exp) {
+    uint64_t result = 1;
+    while (exp > 0) {
+        if (exp & 1U) {
+            // Check for overflow if needed in production
+            if (result > UINT64_MAX / base) return 0; // sentinel for overflow
+            result *= base;
+        }
+        exp >>= 1U;
+        if (exp > 0) {
+            if (base > UINT64_MAX / base) return 0;
+            base *= base;
+        }
+    }
+    return result;
+}
+
+static inline bool is_palindrome_u64(uint64_t x) {
+    if (x < 10) return true;
+    if (x % 10 == 0) return false; // trailing zero means leading zero in reverse
+
+    uint64_t rev = 0;
+    while (x > rev) {
+        rev = rev * 10 + (x % 10);
+        x /= 10;
+    }
+    // Handles both even and odd digit lengths without full reversal
+    return (x == rev) || (x == rev / 10);
+}
+
+static inline int last_digit_pow(int d, uint32_t k) {
+    if (k == 0) return 1;
+    static constexpr int table[4][10] = {
+        {0, 1, 6, 1, 6, 5, 6, 1, 6, 1}, // k % 4 == 0 (k > 0)
+        {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, // k % 4 == 1
+        {0, 1, 4, 9, 6, 5, 6, 9, 4, 1}, // k % 4 == 2
+        {0, 1, 8, 7, 4, 5, 6, 3, 2, 9}  // k % 4 == 3
+    };
+    return table[k % 4][d];
+}
+
+int main() {
+    uint32_t power = 0;
+    int max_digits = 18; // max digits that safely fit in uint64_t is 19 (20 can overflow)
+
+    std::cout << "Enter power (k >= 2): ";
+    if (!(std::cin >> power) || power < 2) {
+        std::cerr << "Please enter an integer power >= 2.\n";
+        return 1;
+    }
+
+    std::cout << "Enter max digits (1..19 for uint64_t): ";
+    if (!(std::cin >> max_digits) || max_digits < 1 || max_digits > 19) {
+        std::cerr << "Please enter max_digits between 1 and 19.\n";
+        return 1;
+    }
+
+    // Upper bound for n such that n^power < 10^max_digits
+    long double log10_limit = static_cast<long double>(max_digits) / static_cast<long double>(power);
+    uint64_t n_max = static_cast<uint64_t>(std::floor(std::pow(10.0L, log10_limit)));
+    while (true) {
+        uint64_t p = pow_u64(n_max + 1, power);
+        if (p != 0 && p < pow_u64(10, max_digits)) {
+            ++n_max;
+        } else {
+            break;
+        }
+    }
+
+    auto start = std::chrono::steady_clock::now();
+    uint64_t matches = 0;
+
+    for (uint64_t n = 2; n <= n_max; ++n) {
+        int last_d = last_digit_pow(static_cast<int>(n % 10), power);
+        if (last_d == 0) continue; // Cannot start/end with 0 as a palindrome
+
+        uint64_t m = pow_u64(n, power);
+        if (m == 0) break; // Overflow guard
+
+        // Fast first-digit check without dividing repeatedly:
+        // Find highest power of 10 <= m
+        uint64_t top = 1;
+        while (top <= m / 10) top *= 10;
+        int first_d = static_cast<int>(m / top);
+
+        if (first_d != last_d) continue;
+
+        if (is_palindrome_u64(m)) {
+            ++matches;
+            std::cout << "Found! " << n << "^" << power << " = " << m << "\n";
+        }
+    }
+
+    auto end = std::chrono::steady_clock::now();
+    std::chrono::duration<double> elapsed = end - start;
+    std::cout << "Checked n up to " << n_max << " in " << elapsed.count()
+              << "s. Matches: " << matches << "\n";
+    return 0;
+}
